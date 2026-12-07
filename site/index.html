@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DogTerm Simulation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
+<style>
+/* VOICE work: a test-rig readout for a robotics result
+   IDEA a precision test track: the dogs run lanes, a long metre scale reads them out
+   PICTURE the recorded PyBullet runs replayed in 3D, three lanes side by side
+   COLOUR aluminium ground, black ink, orange pointer for the adapted dog; night #141517
+   TYPE Geist 500 for figures and titles, Geist for text
+   LAYOUT title and controls over a full-width stage, the scale under it; phone: title, stage, controls, scale */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--ink:light-dark(#101113,#eceef0);--soft:light-dark(#5b6068,#9aa0a8);--rule:light-dark(#c9ccd1,#2c2f34);--panel:light-dark(#f6f7f8,#1c1e21);--or:#ff4f00;--hl:light-dark(#2a2c30,#d9dce0);--inj:light-dark(#7d8796,#7d8796);--red:#e3241b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,3.5vw,52px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2{font-weight:500;letter-spacing:-.02em;line-height:1.05;margin:0;text-wrap:balance}
+a{color:inherit;text-underline-offset:3px}
+button{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{padding-bottom:18px}
+.head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 32px;align-items:end}
+h1{font-size:clamp(32px,4.6vw,50px)}
+.lede{margin:10px 0 0;max-width:62ch;color:var(--soft)}
+.badge{font-weight:500;white-space:nowrap;border:1px solid var(--rule);padding:6px 12px;border-radius:999px;background:var(--panel)}
+.ctl{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-top:22px}
+.run{background:var(--or);color:#fff;border:0;border-radius:10px;min-height:48px;padding:0 22px;font-weight:600;font-size:17px;cursor:pointer;white-space:nowrap}
+.run:disabled{opacity:.55;cursor:progress}
+.run:focus-visible,.seg button:focus-visible,#scrub:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:10px;overflow:hidden;background:var(--panel)}
+.seg button{border:0;background:none;min-height:44px;padding:0 14px;cursor:pointer;white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+@media(max-width:600px){.head{grid-template-columns:minmax(0,1fr)}.badge{justify-self:start}}
+.time{display:flex;align-items:center;gap:10px;flex:1 1 260px}
+#scrub{flex:1;accent-color:var(--or);height:44px}
+#clock{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:500;min-width:7.5em;text-align:right}
+</style>
+<header class="band top"><div class="wrap">
+  <div class="head">
+    <div>
+      <h1>DogTerm: a robot dog that walks on after losing a knee motor</h1>
+      <p class="lede">Three runs of the same robot in the project's physics simulation, replayed frame by frame: the original gait, the same gait with its front-left knee motor dead, and the new gait our search found for that injury.</p>
+    </div>
+    <span class="badge">2nd place, Nebius hackathon</span>
+  </div>
+  <div class="ctl">
+    <button class="run" id="run" disabled>Loading simulation…</button>
+    <div class="seg" role="group" aria-label="Playback speed"><button id="s1" aria-pressed="true">1×</button><button id="s2" aria-pressed="false">2×</button></div>
+    <div class="seg" role="group" aria-label="Camera"><button id="cf" aria-pressed="true">Follow adapted dog</button><button id="cw" aria-pressed="false">Whole track</button></div>
+    <div class="time"><input id="scrub" type="range" min="0" max="20" step="0.04" value="0" aria-label="Time in run"><span id="clock">0.0 s / 20 s</span></div>
+  </div>
+</div></header>
+
+<style>
+.stage{position:relative;height:clamp(280px,46vw,540px);background:var(--panel);border-block:1px solid var(--rule)}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.msg{position:absolute;left:max(5vw,16px);bottom:14px;margin:0;font-size:14px;color:var(--soft);background:var(--panel);padding:4px 10px;border-radius:6px}
+</style>
+<section class="stage" id="stage" aria-label="3D replay of the three simulation runs"><p class="msg" id="msg">Loading recorded runs…</p></section>
+
+<style>
+.meter h2{font-size:22px;margin-bottom:14px}
+.scale{display:grid;grid-template-columns:9.5em minmax(0,1fr) 11.5em;gap:0 18px;align-items:center}
+.ticks{position:relative;height:22px;font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums}
+.ticks span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.row{display:contents}
+.nm{font-weight:500;display:flex;align-items:center;gap:8px;padding:10px 0}
+.nm i{width:12px;height:12px;border-radius:3px;flex:none}
+.track{position:relative;height:16px;border-radius:8px;background:color-mix(in srgb,var(--rule) 60%,transparent);background-image:repeating-linear-gradient(90deg,transparent 0 calc(12.5% - 1px),var(--rule) calc(12.5% - 1px) 12.5%)}
+.fill{position:absolute;left:0;top:0;bottom:0;border-radius:8px;width:0}
+.fall{position:absolute;top:-5px;bottom:-5px;width:3px;background:var(--red);display:none}
+.rd{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.rd b{font-weight:600;font-size:20px}
+.rd small{display:block;font-size:13px;color:var(--soft)}
+@media(max-width:600px){.scale{grid-template-columns:minmax(0,1fr) auto}.scale>.sp{display:none}.ticks{grid-column:1/-1;margin-top:4px}.nm{grid-column:1;padding:12px 0 4px}.rd{grid-column:2;padding-top:12px}.track{grid-column:1/-1}}
+</style>
+<section class="band meter"><div class="wrap">
+  <h2>Distance walked</h2>
+  <div class="scale" id="scale"><span class="sp"></span><div class="ticks" id="ticks"></div><span class="sp"></span></div>
+</div></section>
+
+<style>
+.story{border-top:1px solid var(--rule)}
+.story h2{font-size:clamp(24px,2.6vw,32px);margin-bottom:18px}
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+.card{background:var(--panel);border:1px solid var(--rule);border-radius:12px;padding:18px 20px}
+.card h3{margin:0 0 6px;font-size:18px;font-weight:600;display:flex;gap:8px;align-items:center}
+.card h3 i{width:12px;height:12px;border-radius:3px}
+.card p{margin:0;color:var(--soft)}
+.card .big{font-size:30px;font-weight:500;color:var(--ink);letter-spacing:-.02em;margin:8px 0 2px;white-space:nowrap}
+.how{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;margin-top:40px}
+.how p{margin:0 0 12px;max-width:64ch}
+.note{font-size:14px;color:var(--soft)}
+@media(max-width:820px){.cols,.how{grid-template-columns:minmax(0,1fr)}}
+footer{border-top:1px solid var(--rule);font-size:14px;color:var(--soft)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between}
+</style>
+<section class="band story"><div class="wrap">
+  <h2>What the three lanes show</h2>
+  <div class="cols" id="cards"></div>
+  <div class="how">
+    <div>
+      <h2>How the new gait was found</h2>
+      <p>The search ran 1,520 twenty-second simulations, each with the front-left knee motor dead from the start. It tried 400 random gaits, refined the best ones, then kept only gaits that stayed upright from several slightly different starting positions. The winner is a slow bound: the front legs move together, then the back legs.</p>
+      <p>It did not fall in any of 16 test runs from starting positions the search never saw.</p>
+    </div>
+    <div>
+      <h2>Where RSI comes in</h2>
+      <p>Above the gait search sits a recursive self-improvement loop: an LLM agent proposes gaits, and a second loop lets the LLM rewrite the agent's own strategy, such as its prompt, its search method and its memory of past falls.</p>
+      <p>A new strategy is kept only if it beats the old one on unseen failures by more than run-to-run noise. In our runs the suggested changes were smaller than the noise, so the loop kept the original strategy rather than claim a gain that wasn't real.</p>
+    </div>
+  </div>
+  <p class="note">Every frame is recorded from the project's PyBullet simulation (20 s at 25 frames per second) and replayed here. These runs come from a newer PyBullet build, so the figures differ slightly from the write-up (3.46 m adapted, 0.80 m injured).</p>
+</div></section>
+
+<footer class="band"><div class="wrap">
+  <span>DogTerm · <a href="https://github.com/Jetsupertesla/DogTerm">Code on GitHub</a></span>
+  <span>Laikago model by Erwin Coumans, meshes used by permission of Unitree, via PyBullet</span>
+</div></footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const LANES = {
+  healthy: {label: 'Healthy dog', col: '#2a2c30', css: 'var(--hl)', y: 1.15, status: ['Walking', 'Walking']},
+  injured: {label: 'Injured, old gait', col: '#8a94a3', css: 'var(--inj)', y: 0, status: ['Knee motor dead', 'Fell']},
+  adapted: {label: 'Injured, new gait', col: '#ff4f00', css: 'var(--or)', y: -1.15, status: ['Knee motor dead, still walking', 'Walking']}
+};
+const MAXM = 8, DUR = 20;
+const stage = $('stage'), runBtn = $('run'), msg = $('msg');
+let data = null, t = 0, playing = false, speed = 1, follow = true, three = null, camX = 0, camK = 1;
+
+// ---- loading with byte progress ----
+async function grab(url, onBytes) {
+  const res = await fetch(url);
+  if (!res.ok || !res.body) throw new Error(url + ' ' + res.status);
+  const rd = res.body.getReader(), parts = [];
+  for (;;) { const {done, value} = await rd.read(); if (done) break; parts.push(value); onBytes(value.length); }
+  return JSON.parse(new TextDecoder().decode(await new Blob(parts).arrayBuffer()));
+}
+
+// ---- readout scale ----
+function buildScale() {
+  $('ticks').innerHTML = Array.from({length: MAXM + 1}, (_, i) => `<span style="left:${i / MAXM * 100}%">${i}${i === MAXM ? ' m' : ''}</span>`).join('');
+  const sc = $('scale');
+  for (const ln of data.lanes) {
+    const L = LANES[ln.name];
+    sc.insertAdjacentHTML('beforeend', `<div class="row"><div class="nm"><i style="background:${L.css}"></i>${L.label}</div>
+      <div class="track"><div class="fill" id="f-${ln.name}" style="background:${L.css}"></div><div class="fall" id="x-${ln.name}"></div></div>
+      <div class="rd"><b id="d-${ln.name}">0.00 m</b><small id="t-${ln.name}">${L.status[0]}</small></div></div>`);
+  }
+  $('cards').innerHTML = data.lanes.map(ln => {
+    const L = LANES[ln.name];
+    const txt = ln.name === 'healthy' ? 'All four motors working, original trot gait. This is the target.'
+      : ln.name === 'injured' ? `Same trot gait with the front-left knee motor dead. It collapses at ${ln.fall_time_s.toFixed(1)} s and never gets up.`
+      : 'Same dead knee motor, new gait from the search. It keeps a steady pace for the whole run without falling.';
+    const sub = ln.fell ? `fell at ${ln.fall_time_s.toFixed(1)} s` : 'in 20 s, no fall';
+    return `<div class="card"><h3><i style="background:${L.css}"></i>${L.label}</h3><div class="big">${ln.distance_m.toFixed(2)} m</div><p style="margin-bottom:10px">${sub}</p><p>${txt}</p></div>`;
+  }).join('');
+}
+
+// ---- frame sampling ----
+const NL = 13, ROW = NL * 7 + 2;
+function sample(ln, tt) {
+  const f = ln.frames, ft = Math.max(0, tt * data.fps - 1), i = Math.min(Math.floor(ft), f.length - 2), a = Math.min(1, ft - i);
+  return [f[i], f[i + 1], a];
+}
+function comX(ln, tt) { const [A, B, a] = sample(ln, tt); return (A[ROW - 2] + (B[ROW - 2] - A[ROW - 2]) * a) / 1000; }
+
+// ---- 3D scene ----
+function makeScene(meshes) {
+  const renderer = new THREE.WebGLRenderer({antialias: true});
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  stage.prepend(renderer.domElement);
+  const scene = new THREE.Scene();
+  const cam = new THREE.PerspectiveCamera(34, 1, 0.05, 80); cam.up.set(0, 0, 1);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x80848a, 0.75));
+  const sun = new THREE.DirectionalLight(0xffffff, 0.9);
+  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, {left: -6, right: 6, top: 6, bottom: -6, near: 0.5, far: 30});
+  scene.add(sun, sun.target);
+  const floorMat = new THREE.MeshStandardMaterial({roughness: 0.95});
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(220, 220), floorMat);
+  floor.position.set(10, 0, 0); floor.receiveShadow = true; scene.add(floor);
+  const lineMat = new THREE.MeshBasicMaterial({color: 0x8a8f97, transparent: true, opacity: 0.45});
+  for (let m = 0; m <= 12; m++) {
+    const w = m === 0 ? 0.04 : 0.012, bar = new THREE.Mesh(new THREE.PlaneGeometry(w, 3.6), lineMat);
+    bar.position.set(m, 0, 0.002); scene.add(bar);
+    const c = document.createElement('canvas'); c.width = 128; c.height = 64;
+    const g = c.getContext('2d'); g.fillStyle = '#8a8f97'; g.font = '500 40px Geist, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(m === 0 ? 'start' : m + ' m', 64, 32);
+    const lab = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.25), new THREE.MeshBasicMaterial({map: new THREE.CanvasTexture(c), transparent: true}));
+    lab.position.set(m, -2.05, 0.003); scene.add(lab);
+  }
+  for (const y of [-0.575, 0.575]) { const s = new THREE.Mesh(new THREE.PlaneGeometry(13, 0.01), lineMat); s.position.set(5.5, y, 0.002); scene.add(s); }
+  const geo = {};
+  for (const [name, m] of Object.entries(meshes)) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(m.v, 3)); g.setIndex(m.f); g.computeVertexNormals(); geo[name] = g;
+  }
+  const dogs = data.lanes.map(ln => {
+    const L = LANES[ln.name], parts = [];
+    const body = new THREE.MeshStandardMaterial({color: L.col, roughness: 0.45, metalness: 0.25});
+    const leg = new THREE.MeshStandardMaterial({color: 0x2f3236, roughness: 0.5, metalness: 0.3});
+    const hurt = new THREE.MeshStandardMaterial({color: 0xe3241b, emissive: 0x7a0b06, roughness: 0.4});
+    data.links.forEach((link, k) => {
+      const isHurt = link === 6 && ln.name !== 'healthy';
+      const mesh = new THREE.Mesh(geo[data.mesh_for_link[link]], k === 0 ? body : isHurt ? hurt : leg);
+      mesh.castShadow = true; scene.add(mesh); parts.push(mesh);
+    });
+    const n = ln.frames.length, pos = new Float32Array(n * 3);
+    ln.frames.forEach((r, i) => pos.set([r[ROW - 2] / 1000, r[ROW - 1] / 1000 + L.y, 0.004], i * 3));
+    const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); tg.setDrawRange(0, 1);
+    const trail = new THREE.Line(tg, new THREE.LineBasicMaterial({color: L.col})); scene.add(trail);
+    return {ln, L, parts, trail};
+  });
+  return {renderer, scene, cam, sun, floorMat, dogs};
+}
+
+const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
+function pose() {
+  for (const d of three.dogs) {
+    const [A, B, a] = sample(d.ln, t);
+    d.parts.forEach((m, k) => {
+      const o = k * 7;
+      m.position.set((A[o] + (B[o] - A[o]) * a) / 1000, (A[o + 1] + (B[o + 1] - A[o + 1]) * a) / 1000 + d.L.y, (A[o + 2] + (B[o + 2] - A[o + 2]) * a) / 1000);
+      qa.set(A[o + 3], A[o + 4], A[o + 5], A[o + 6]).normalize(); qb.set(B[o + 3], B[o + 4], B[o + 5], B[o + 6]).normalize();
+      m.quaternion.copy(qa).slerp(qb, a);
+    });
+    d.trail.geometry.setDrawRange(0, Math.max(1, Math.floor(t * data.fps)));
+  }
+}
+
+function readouts() {
+  for (const ln of data.lanes) {
+    const L = LANES[ln.name], end = t >= DUR - 0.001;
+    const dist = end ? ln.distance_m : Math.max(0, comX(ln, t) - comX(ln, 0));
+    const fallen = ln.fell && t >= ln.fall_time_s;
+    $('d-' + ln.name).textContent = dist.toFixed(2) + ' m';
+    $('t-' + ln.name).textContent = fallen ? `Fell at ${ln.fall_time_s.toFixed(1)} s` : L.status[end ? 1 : 0];
+    $('f-' + ln.name).style.width = Math.min(100, dist / MAXM * 100) + '%';
+    const x = $('x-' + ln.name);
+    x.style.display = fallen ? 'block' : 'none'; x.style.left = `calc(${Math.min(100, dist / MAXM * 100)}% - 1px)`;
+  }
+  $('clock').textContent = `${t.toFixed(1)} s / ${DUR} s`;
+  $('scrub').value = t;
+}
+
+function theme() {
+  if (!three) return;
+  const bg = getComputedStyle(stage).backgroundColor, m = bg.match(/\d+/g) || [255, 255, 255];
+  const dark = (0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2]) < 128;
+  three.scene.background = new THREE.Color(dark ? 0x17191c : 0xeef0f2);
+  three.scene.fog = new THREE.Fog(dark ? 0x17191c : 0xeef0f2, 8, 30);
+  three.floorMat.color.set(dark ? 0x202226 : 0xdcdee2);
+}
+
+function frameCamera(dt) {
+  const xs = data.lanes.map(ln => comX(ln, t));
+  const ad = xs[data.lanes.findIndex(l => l.name === 'adapted')];
+  const lo = Math.min(...xs), hi = Math.max(...xs);
+  const narrow = stage.clientWidth / stage.clientHeight < 1.4 ? 1.35 : 1;
+  const tx = follow ? ad + 0.2 : (lo + hi) / 2, tk = (follow ? 1 : Math.max(1, (hi - lo + 1.2) / 4.6)) * narrow;
+  const s = dt ? 1 - Math.exp(-dt * 3) : 1;
+  camX += (tx - camX) * s; camK += (tk - camK) * s;
+  three.cam.position.set(camX - 0.9 * camK, -4.4 * camK, 2.6 * camK);
+  three.cam.lookAt(camX, 0, 0.2);
+  three.sun.position.set(camX - 2, -3, 7); three.sun.target.position.set(camX, 0, 0);
+}
+
+function resize() {
+  if (!three) return;
+  const w = stage.clientWidth, h = stage.clientHeight;
+  three.renderer.setSize(w, h, false); three.cam.aspect = w / h; three.cam.updateProjectionMatrix();
+}
+
+let last = 0;
+function loop(now) {
+  const dt = last ? Math.min(0.1, (now - last) / 1000) : 0; last = now;
+  if (playing) {
+    t = Math.min(DUR, t + dt * speed);
+    if (t >= DUR) { playing = false; runBtn.textContent = 'Run again'; }
+  }
+  pose(); readouts(); frameCamera(dt);
+  three.renderer.render(three.scene, three.cam);
+  requestAnimationFrame(loop);
+}
+
+runBtn.addEventListener('click', () => {
+  if (!data) return;
+  if (playing) { playing = false; runBtn.textContent = 'Resume'; return; }
+  if (t >= DUR) t = 0;
+  playing = true; runBtn.textContent = 'Pause'; msg.hidden = true;
+});
+$('scrub').addEventListener('input', e => { t = +e.target.value; if (playing) { playing = false; runBtn.textContent = 'Resume'; } else if (data) runBtn.textContent = t >= DUR ? 'Run again' : 'Resume'; });
+const pick = (on, off, fn) => $(on).addEventListener('click', () => { $(on).setAttribute('aria-pressed', 'true'); $(off).setAttribute('aria-pressed', 'false'); fn(); });
+pick('s1', 's2', () => speed = 1); pick('s2', 's1', () => speed = 2);
+pick('cf', 'cw', () => follow = true); pick('cw', 'cf', () => follow = false);
+const ro = new ResizeObserver(resize); ro.observe(stage);
+const mo = new MutationObserver(theme); mo.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+const mq = window.matchMedia('(prefers-color-scheme: dark)'); mq.addEventListener && mq.addEventListener('change', theme);
+
+(async () => {
+  try {
+    let got = 0; const total = 1.22e6;
+    const tick = n => { got += n; runBtn.textContent = `Loading ${(got / 1e6).toFixed(1)} of ${(total / 1e6).toFixed(1)} MB…`; };
+    const [runs, meshes] = await Promise.all([grab('runs.json', tick), grab('meshes.json', tick)]);
+    data = runs; buildScale();
+    try { three = makeScene(meshes); } catch (e) { msg.textContent = 'This browser could not start 3D graphics, but the readout below still plays.'; }
+    if (three) { resize(); theme(); frameCamera(0); msg.textContent = 'All three dogs at the start line. Press Run simulation.'; requestAnimationFrame(loop); }
+    else { const fallback = now => { if (playing) { t = Math.min(DUR, t + 1 / 60 * speed); if (t >= DUR) { playing = false; runBtn.textContent = 'Run again'; } } readouts(); requestAnimationFrame(fallback); }; requestAnimationFrame(fallback); }
+    readouts();
+    runBtn.disabled = false; runBtn.textContent = 'Run simulation';
+  } catch (e) {
+    msg.textContent = 'The recorded runs could not be loaded. Reload the page to try again.'; runBtn.textContent = 'Unavailable';
+  }
+})();
+}
+</script>
+</body>
+</html>
