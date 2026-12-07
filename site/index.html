@@ -112,13 +112,13 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-betw
   <div class="how">
     <div>
       <h2>How the new gait was found</h2>
-      <p>The search ran 1,520 twenty-second simulations, each with the front-left knee motor dead from the start. It tried 400 random gaits, refined the best ones, then kept only gaits that stayed upright from several slightly different starting positions. The winner is a slow bound: the front legs move together, then the back legs.</p>
+      <p>We ran 2,840 simulations in total. The gait search used 1,520 of them, each 20 seconds long with the front-left knee motor dead from the start. It tried 400 random gaits, refined the best ones, then kept only gaits that stayed upright from several slightly different starting positions. The winner is a slow bound: the front legs move together, then the back legs.</p>
       <p>It did not fall in any of 16 test runs from starting positions the search never saw.</p>
     </div>
     <div>
       <h2>Where RSI comes in</h2>
       <p>Above the gait search sits a recursive self-improvement loop: an LLM agent proposes gaits, and a second loop lets the LLM rewrite the agent's own strategy, such as its prompt, its search method and its memory of past falls.</p>
-      <p>A new strategy is kept only if it beats the old one on unseen failures by more than run-to-run noise. In our runs the suggested changes were smaller than the noise, so the loop kept the original strategy rather than claim a gain that wasn't real.</p>
+      <p>A new strategy is kept only if it beats the old one on unseen failures by more than run-to-run noise. Across 1,320 simulations of these experiments, the suggested changes were smaller than the noise, so the loop kept the original strategy rather than claim a gain that wasn't real.</p>
     </div>
   </div>
   <p class="note">Every frame is recorded from the project's PyBullet simulation (20 s at 25 frames per second) and replayed here. These runs come from a newer PyBullet build, so the figures differ slightly from the write-up (3.46 m adapted, 0.80 m injured).</p>
